@@ -35,7 +35,8 @@ export class RemoteClient extends EventEmitter {
     const u = new URL(p.url);
     // Fetch the certificate without sending anything, and compare it with the code before trusting it.
     const certPem = await new Promise<string>((resolve, reject) => {
-      const sock = tls.connect({ host: u.hostname, port: Number(u.port || 443), servername: undefined, rejectUnauthorized: false, timeout: 10000 }, () => {
+      // autoSelectFamily: "localhost" is ::1 first on Windows; try IPv4 too, as browsers do.
+      const sock = tls.connect({ host: u.hostname, port: Number(u.port || 443), servername: undefined, rejectUnauthorized: false, timeout: 10000, autoSelectFamily: true } as tls.ConnectionOptions, () => {
         const cert = sock.getPeerX509Certificate();
         sock.end();
         if (!cert) {
@@ -61,7 +62,7 @@ export class RemoteClient extends EventEmitter {
     return ref;
   }
 
-  private options(method: string, pathname: string, extra: Record<string, string> = {}): https.RequestOptions {
+  private options(method: string, pathname: string, extra: Record<string, string> = {}): https.RequestOptions & { autoSelectFamily?: boolean } {
     const u = new URL(this.ref.url);
     const want = normFp(this.ref.fingerprint);
     return {
@@ -69,6 +70,7 @@ export class RemoteClient extends EventEmitter {
       port: Number(u.port || 443),
       path: pathname,
       method,
+      autoSelectFamily: true,
       ca: [this.ref.certPem],
       // The certificate is self-signed for "localhost": trust it by fingerprint, not by name.
       checkServerIdentity: (_host, cert) => normFp(cert.fingerprint256) === want

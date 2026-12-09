@@ -2,8 +2,14 @@ import { EventEmitter } from 'events';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 
-// Use node-screenshots for cross-platform window capture
-const Screenshots = require('node-screenshots');
+// node-screenshots does the window capture. It is a native module, loaded on first use only.
+let screenshotsModule: any = null;
+function Screenshots(): any {
+  if (!screenshotsModule) {
+    screenshotsModule = require('node-screenshots');
+  }
+  return screenshotsModule;
+}
 
 export interface ScreenshotResult {
   success: boolean;
@@ -122,7 +128,7 @@ export class ScreenshotService extends EventEmitter {
 
     while (Date.now() - startTime < timeoutMs) {
       try {
-        const windows = Screenshots.Window.all();
+        const windows = Screenshots().Window.all();
 
         // Try to find window by title first (most accurate)
         for (const pattern of searchPatterns) {

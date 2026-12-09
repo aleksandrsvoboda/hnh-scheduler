@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Config } from '../types';
 import InfoTooltip from './InfoTooltip';
+import ServerPanel from './ServerPanel';
+import ServerSettings from './ServerSettings';
 
 const Settings: React.FC = () => {
   const [config, setConfig] = useState<Config | null>(null);
@@ -12,6 +14,10 @@ const Settings: React.FC = () => {
   const [unlockClicks, setUnlockClicks] = useState(0);
   const [showAdvancedToast, setShowAdvancedToast] = useState(false);
   const [unlockTimeout, setUnlockTimeout] = useState<NodeJS.Timeout | null>(null);
+  // The server's page, or this desktop window while it shows the paired server
+  const inBrowser = window.api.mode === 'browser';
+  const [showingServer, setShowingServer] = useState(false);
+  const serverView = inBrowser || showingServer;
 
   // Custom confirmation dialog state
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -39,6 +45,10 @@ const Settings: React.FC = () => {
         window.api.settings.get(),
         window.api.app.getVersion()
       ]);
+      if (!inBrowser && window.api.remote) {
+        const r = await window.api.remote.status().catch(() => null);
+        setShowingServer(!!r?.paired && r.view === 'server');
+      }
       setConfig(currentConfig);
       setOriginalConfig(currentConfig); // Store original values for comparison
       setAppVersion(version);
@@ -72,7 +82,7 @@ const Settings: React.FC = () => {
       setSaving(true);
 
       // Check if auto-startup setting changed - use specific method for proper OS registration
-      if (config.autostartOnLogin !== originalConfig.autostartOnLogin) {
+      if (!serverView && config.autostartOnLogin !== originalConfig.autostartOnLogin) {
         await window.api.settings.updateAutostartOnLogin(config.autostartOnLogin);
       }
 
@@ -320,6 +330,11 @@ const Settings: React.FC = () => {
       </div>
 
       <div className="max-w-2xl">
+        {!inBrowser && <ServerPanel />}
+
+        {serverView && <ServerSettings inBrowser={inBrowser} />}
+
+        {!serverView && (<>
         {/* Scenarios Information */}
         <div className="settings-section settings-info-section">
           <h3>Scenarios</h3>
@@ -329,6 +344,8 @@ const Settings: React.FC = () => {
             <code>%APPDATA%/Haven and Hearth/scenarios.nurgling.json</code>
           </p>
         </div>
+
+        </>)}
 
         {/* Execution Settings */}
         <div className="settings-section">
@@ -348,7 +365,40 @@ const Settings: React.FC = () => {
               max="50"
             />
           </div>
+
+          {serverView && (
+            <>
+              <div className="form-group">
+                <label className="form-label">
+                  Memory per run (MB)
+                  <InfoTooltip text="Java heap for each headless run (and each browser game counts against the same limit). Raise it if runs fail with OutOfMemoryError." />
+                </label>
+                <input
+                  type="number"
+                  className="form-input"
+                  value={config.heapMb || 1536}
+                  onChange={(e) => handleConfigChange('heapMb', parseInt(e.target.value))}
+                  min="512"
+                  max="32768"
+                  step="256"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Log Retention (Days)</label>
+                <input
+                  type="number"
+                  className="form-input"
+                  value={config.logRetentionDays}
+                  onChange={(e) => handleConfigChange('logRetentionDays', parseInt(e.target.value))}
+                  min="1"
+                  max="365"
+                />
+              </div>
+            </>
+          )}
         </div>
+
+        {!serverView && (<>
 
         {/* Game Configuration */}
         <div className="settings-section">
@@ -598,6 +648,8 @@ const Settings: React.FC = () => {
             Access your configuration files, logs, and backup files.
           </p>
         </div>
+
+        </>)}
 
         {/* Status Information */}
         <div className="settings-section settings-info-section">

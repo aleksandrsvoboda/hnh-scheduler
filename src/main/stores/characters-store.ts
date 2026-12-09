@@ -1,4 +1,3 @@
-import { app } from 'electron';
 import * as path from 'path';
 import { JsonStore } from './json-store';
 import { CharactersFile, Character } from '../types';
@@ -10,8 +9,7 @@ const DEFAULT_CHARACTERS: CharactersFile = {
 };
 
 export class CharactersStore extends JsonStore<CharactersFile> {
-  constructor(dataDir?: string) {
-    const configDir = dataDir || app.getPath('userData');
+  constructor(configDir: string) {
     const charactersPath = path.join(configDir, 'characters.json');
     
     super(charactersPath, DEFAULT_CHARACTERS, 1);

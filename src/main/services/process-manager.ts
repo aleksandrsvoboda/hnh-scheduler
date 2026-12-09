@@ -4,7 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import * as os from 'os';
 import * as path from 'path';
 import { ActiveRun, RunRecord, Scenario, Character } from '../types';
-import { CredentialVault, CredentialSecret } from './credential-vault';
+import { SecretVault, CredentialSecret } from './credential-vault';
 import { ScreenshotService, ScreenshotResult } from './screenshot-service';
 
 export interface ProcessRun {
@@ -29,9 +29,11 @@ export interface ProcessRun {
 export class ProcessManager extends EventEmitter {
   private activeRuns = new Map<string, ProcessRun>();
   private readonly MAX_LOG_BUFFER_LINES = 1000;
+  /** Lines of client output kept in the run history for a run that didn't succeed. */
+  static readonly LOG_TAIL_LINES = 50;
 
   constructor(
-    private credentialVault: CredentialVault,
+    private credentialVault: SecretVault,
     private getConfig: () => any,
     private screenshotService?: ScreenshotService
   ) {
@@ -76,7 +78,8 @@ export class ProcessManager extends EventEmitter {
       stackTraceFile: stackTraceFilePath
     };
 
-    fs.writeFileSync(configFilePath, JSON.stringify(botConfig, null, 2), 'utf8');
+    // The file holds the account password: only this user may read it (a server's temp folder is shared).
+    fs.writeFileSync(configFilePath, JSON.stringify(botConfig, null, 2), { encoding: 'utf8', mode: 0o600 });
 
     // Use Hafen client command like the old app with configurable paths
     const config = this.getConfig();
@@ -85,21 +88,22 @@ export class ProcessManager extends EventEmitter {
     const isJava18 = config.isJava18 || false;
     
     // Headless mode: global setting overrides all, otherwise use entry-specific setting
-    const headlessMode = config.headlessMode || entryHeadlessMode || false;
+    const headlessMode = config.forceHeadless || config.headlessMode || entryHeadlessMode || false;
+
+    // heapMb is set on servers, where 4 GB per run would not fit; the desktop keeps its fixed 4 GB.
+    const heapArgs: string[] = config.heapMb ? [`-Xmx${config.heapMb}m`] : ['-Xms4g', '-Xmx4g'];
 
     let javaArgs;
     if (isJava18) {
       javaArgs = [
-        '-jar', '-Xms4g', '-Xmx4g',
+        '-jar', ...heapArgs,
         '--add-exports', 'java.base/java.lang=ALL-UNNAMED',
         '--add-exports', 'java.desktop/sun.awt=ALL-UNNAMED',
         '--add-exports', 'java.desktop/sun.java2d=ALL-UNNAMED',
         hafenJarPath
       ];
     } else {
-      javaArgs = [
-        '-jar', hafenJarPath
-      ];
+      javaArgs = config.heapMb ? [...heapArgs, '-jar', hafenJarPath] : ['-jar', hafenJarPath];
     }
 
     // Add headless flag if enabled
@@ -389,6 +393,17 @@ export class ProcessManager extends EventEmitter {
     }
   }
 
+  private readStackTraceNow(run: ProcessRun): void {
+    try {
+      const fs = require('fs');
+      if (run.stackTraceFile && fs.existsSync(run.stackTraceFile)) {
+        run.stackTraceData = JSON.parse(fs.readFileSync(run.stackTraceFile, 'utf8'));
+      }
+    } catch (error) {
+      console.warn(`[ProcessManager] Failed to read stack trace for run ${run.runId}:`, error);
+    }
+  }
+
   private cleanupTempFiles(run: ProcessRun): void {
     const fs = require('fs');
 
@@ -456,6 +471,11 @@ export class ProcessManager extends EventEmitter {
       status = 'error';
     }
 
+    // A failed run that didn't time out: the client's last stack trace still says where it was.
+    if (status !== 'success' && !run.stackTraceData && run.stackTraceFile) {
+      this.readStackTraceNow(run);
+    }
+
     const record: RunRecord = {
       ts: endTime.toISOString(),
       runId,
@@ -472,7 +492,11 @@ export class ProcessManager extends EventEmitter {
       // Stack trace fields for timeout debugging
       lastStackTrace: run.stackTraceData?.currentAction || undefined,
       stackTraceTimestamp: run.stackTraceData?.timestamp || undefined,
-      stackTraceBotName: run.stackTraceData?.botName || undefined
+      stackTraceBotName: run.stackTraceData?.botName || undefined,
+      stackTraceBreadcrumb: run.stackTraceData?.breadcrumb || undefined,
+      stackTracePosition: run.stackTraceData?.playerTile || undefined,
+      stackTraceHand: run.stackTraceData?.hand || undefined,
+      logTail: status !== 'success' ? run.logBuffer.slice(-ProcessManager.LOG_TAIL_LINES) : undefined
     };
 
     // Clean up temporary files
@@ -513,7 +537,8 @@ export class ProcessManager extends EventEmitter {
       characterId: run.character.id,
       status: 'error',
       durationMs,
-      error: error.message
+      error: error.message,
+      logTail: run.logBuffer.slice(-ProcessManager.LOG_TAIL_LINES)
     };
 
     // Clean up temporary config file

@@ -26,7 +26,16 @@ export class Scheduler extends EventEmitter {
   private scheduleRunCounts = new Map<string, number>();
   private skippedRuns = new Set<string>(); // Set of "scheduleId-entryId" strings
 
-  constructor() {
+  /**
+   * @param options.concurrencyLimit the global limit; without it the limit stays at 3 (the desktop's behaviour)
+   * @param options.isCharacterBlocked true while something outside the scheduler holds the character's account
+   *        (a browser game seat on the server). Such a run is queued if its overlap policy is "queue",
+   *        otherwise skipped: it never kills the player's own session.
+   */
+  constructor(private options: {
+    concurrencyLimit?: () => number;
+    isCharacterBlocked?: (characterId: string) => boolean;
+  } = {}) {
     super();
   }
 
@@ -343,6 +352,16 @@ export class Scheduler extends EventEmitter {
         }
       }
 
+      // Someone is playing this account in the browser
+      if (this.options.isCharacterBlocked?.(entry.characterId)) {
+        if (entry.overlapPolicy === 'queue') {
+          this.queueRun(entry);
+        } else {
+          this.emit('run:skipped', { entryId: entry.id, reason: 'account-in-play' });
+        }
+        return;
+      }
+
       // Check character lock
       const isCharacterBusy = this.characterLocks.has(entry.characterId);
       
@@ -445,9 +464,26 @@ export class Scheduler extends EventEmitter {
     }
   }
 
+  /** Tries every character's queue again: a seat closed or an update finished, so there may be room now. */
+  retryAllQueues(): void {
+    for (const characterId of Array.from(this.characterQueues.keys())) {
+      this.retryCharacterQueue(characterId);
+    }
+  }
+
+  /** Starts the next queued run of a character whose account was just freed from outside (a seat closed). */
+  retryCharacterQueue(characterId: string): void {
+    if (!this.characterLocks.has(characterId)) {
+      this.processCharacterQueue(characterId);
+    }
+  }
+
   private processCharacterQueue(characterId: string): void {
     const queue = this.characterQueues.get(characterId);
     if (!queue || queue.length === 0) {
+      return;
+    }
+    if (this.options.isCharacterBlocked?.(characterId)) {
       return;
     }
 
@@ -517,8 +553,7 @@ export class Scheduler extends EventEmitter {
   }
 
   private getGlobalConcurrencyLimit(): number {
-    // This should be injected or retrieved from config
-    return 3; // Default value
+    return this.options.concurrencyLimit?.() ?? 3;
   }
 
   private getTotalActiveRuns(): number {

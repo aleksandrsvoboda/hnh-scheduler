@@ -1,4 +1,3 @@
-import { app } from 'electron';
 import * as path from 'path';
 import { JsonStore } from './json-store';
 import { CredentialsFile, CredentialRef } from '../types';
@@ -10,8 +9,7 @@ const DEFAULT_CREDENTIALS: CredentialsFile = {
 };
 
 export class CredentialsStore extends JsonStore<CredentialsFile> {
-  constructor(dataDir?: string) {
-    const configDir = dataDir || app.getPath('userData');
+  constructor(configDir: string) {
     const credentialsPath = path.join(configDir, 'credentials.json');
     
     super(credentialsPath, DEFAULT_CREDENTIALS, 1);

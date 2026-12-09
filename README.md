@@ -17,6 +17,19 @@ Download package for your system from Releases section
 
 Follow the usage guide: [Usage Guide](docs/starter-guide.md)
 
+## Run it on a Linux server (no screen)
+
+On a Linux machine (a rented VPS is fine), run:
+
+```bash
+curl -fsSL https://github.com/aleksandrsvoboda/nurgling-release/releases/download/scheduler-server/nurgling-server.sh | bash
+```
+
+It installs Nurgling and the scheduler's server mode as a service and prints an address, a password and a
+pairing code. Then in HnH Scheduler on your PC: **Settings → Server**, paste the code, **Send to server**.
+The server itself is shipped separately (released to nurgling-release); this repo has the shared
+scheduler core (`src/main/core.ts`), the pairing and Send panel, and the web page it serves.
+
 ## Quick Start (dev)
 
 1. **Install dependencies:**

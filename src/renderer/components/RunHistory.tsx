@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { RunRecord, HistoryFilter, Scenario, Character } from '../types';
+import { exitText } from '../exit-codes';
 
 const RunHistory: React.FC = () => {
   const [records, setRecords] = useState<RunRecord[]>([]);
@@ -22,6 +23,9 @@ const RunHistory: React.FC = () => {
     error: null,
     recordInfo: null
   });
+
+  // What a failed run left behind: where the bot was, and the client's last output
+  const [details, setDetails] = useState<RunRecord | null>(null);
 
   useEffect(() => {
     loadData();
@@ -208,6 +212,14 @@ const RunHistory: React.FC = () => {
       );
     }
 
+    if (hasDetails(record)) {
+      return (
+        <button className="btn btn-sm btn-outline-primary" onClick={() => setDetails(record)} title="Where the bot was, and the last client output">
+          📄 Details
+        </button>
+      );
+    }
+
     if (record.status === 'timeout') {
       return (
         <span className="text-muted">
@@ -218,6 +230,9 @@ const RunHistory: React.FC = () => {
 
     return '-';
   };
+
+  const hasDetails = (r: RunRecord) =>
+    !!(r.lastStackTrace || r.stackTraceBreadcrumb || (r.logTail && r.logTail.length) || r.error);
 
   return (
     <div>
@@ -354,7 +369,7 @@ const RunHistory: React.FC = () => {
                       </td>
                       <td>
                         {record.exitCode !== undefined ? (
-                          <code>{record.exitCode}</code>
+                          <code title={exitText(record.exitCode)}>{record.exitCode}</code>
                         ) : record.signal ? (
                           <code>{record.signal}</code>
                         ) : (
@@ -371,6 +386,43 @@ const RunHistory: React.FC = () => {
       )}
 
       {/* Screenshot Modal */}
+      {details && (
+        <div
+          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0, 0, 0, 0.8)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          onClick={() => setDetails(null)}
+        >
+          <div
+            style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--accent)', padding: '20px', width: 'min(900px, 92vw)', maxHeight: '90vh', overflow: 'auto' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h3 style={{ margin: 0 }}>
+                {getScenarioName(details.scenarioId)} · {getCharacterName(details.characterId)} · {details.status}
+              </h3>
+              <button className="btn btn-secondary btn-small" onClick={() => setDetails(null)}>Close</button>
+            </div>
+            <div className="text-small">
+              <div className="mb-1"><strong>Ended:</strong> {formatDateTime(details.ts)} after {formatDuration(details.durationMs)}{details.exitCode !== undefined ? `, exit code ${details.exitCode}${exitText(details.exitCode) ? ` (${exitText(details.exitCode)})` : ''}` : ''}</div>
+              {details.error && <div className="mb-1"><strong>Error:</strong> {details.error}</div>}
+              {details.stackTraceBotName && <div className="mb-1"><strong>Bot:</strong> {details.stackTraceBotName}</div>}
+              {details.stackTraceBreadcrumb && <div className="mb-1"><strong>Steps:</strong> {details.stackTraceBreadcrumb}</div>}
+              {details.lastStackTrace && <div className="mb-1"><strong>Last action:</strong> <code>{details.lastStackTrace}</code></div>}
+              {details.stackTracePosition && <div className="mb-1"><strong>Position (tile):</strong> {details.stackTracePosition}</div>}
+              {details.stackTraceHand && <div className="mb-1"><strong>In hand:</strong> {details.stackTraceHand}</div>}
+              {details.stackTraceTimestamp && <div className="mb-1 text-muted">State written {formatDateTime(details.stackTraceTimestamp)}</div>}
+            </div>
+            {details.logTail && details.logTail.length > 0 && (
+              <>
+                <h4 style={{ margin: '12px 0 6px' }}>Last client output</h4>
+                <pre style={{ background: 'var(--input)', border: '1px solid var(--line)', padding: '8px', fontSize: '12px', whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '50vh', overflow: 'auto' }}>
+                  {details.logTail.join('\n')}
+                </pre>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {screenshotModal.isOpen && (
         <div
           style={{

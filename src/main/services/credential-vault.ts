@@ -1,5 +1,6 @@
-import * as keytar from 'keytar';
 import { EventEmitter } from 'events';
+import * as fs from 'fs/promises';
+import * as path from 'path';
 
 const SERVICE_NAME = 'HnH-Scheduler';
 
@@ -8,18 +9,36 @@ export interface CredentialSecret {
   password: string;
 }
 
-export class CredentialVault extends EventEmitter {
+/** Where account passwords live: the OS keychain on a desktop, a locked-down file on a server. */
+export interface SecretVault extends EventEmitter {
+  setSecret(credentialId: string, secret: CredentialSecret): Promise<void>;
+  getSecret(credentialId: string): Promise<CredentialSecret | null>;
+  deleteSecret(credentialId: string): Promise<void>;
+  isFallbackMode(): boolean;
+}
+
+/** The desktop vault: the OS keychain through keytar. keytar is loaded on first use, so code that never
+ *  touches it (the server) runs without the native module. */
+export class CredentialVault extends EventEmitter implements SecretVault {
   private fallbackMode = false;
+  private keytar: typeof import('keytar') | null = null;
 
   constructor() {
     super();
     this.checkKeytarAvailability();
   }
 
+  private kt(): typeof import('keytar') {
+    if (!this.keytar) {
+      this.keytar = require('keytar');
+    }
+    return this.keytar!;
+  }
+
   private async checkKeytarAvailability(): Promise<void> {
     try {
       // Test if keytar is working
-      await keytar.findCredentials(SERVICE_NAME);
+      await this.kt().findCredentials(SERVICE_NAME);
       this.fallbackMode = false;
     } catch (error) {
       console.warn('Keytar not available, entering fallback mode:', error);
@@ -37,7 +56,7 @@ export class CredentialVault extends EventEmitter {
 
     try {
       const serialized = JSON.stringify(secret);
-      await keytar.setPassword(SERVICE_NAME, credentialId, serialized);
+      await this.kt().setPassword(SERVICE_NAME, credentialId, serialized);
     } catch (error) {
       console.error('Failed to store credential:', error);
       throw new Error('Failed to store credential securely');
@@ -51,7 +70,7 @@ export class CredentialVault extends EventEmitter {
     }
 
     try {
-      const stored = await keytar.getPassword(SERVICE_NAME, credentialId);
+      const stored = await this.kt().getPassword(SERVICE_NAME, credentialId);
       if (!stored) {
         return null;
       }
@@ -69,33 +88,78 @@ export class CredentialVault extends EventEmitter {
     }
 
     try {
-      await keytar.deletePassword(SERVICE_NAME, credentialId);
+      await this.kt().deletePassword(SERVICE_NAME, credentialId);
     } catch (error) {
       console.error('Failed to delete credential:', error);
       // Don't throw - deletion failure shouldn't block other operations
     }
   }
 
-  async listCredentials(): Promise<Array<{ account: string; service: string }>> {
-    if (this.fallbackMode) {
-      return [];
-    }
+  isFallbackMode(): boolean {
+    return this.fallbackMode;
+  }
+}
 
+/**
+ * The server vault: secrets.json, readable by the service's own user only (mode 600). A server has no
+ * keychain, and the scheduler must be able to log in unattended, so the passwords are stored as they are.
+ */
+export class FileVault extends EventEmitter implements SecretVault {
+  private secrets: Record<string, CredentialSecret> = {};
+  private loaded = false;
+  private writing: Promise<void> = Promise.resolve();
+
+  constructor(private readonly filePath: string) {
+    super();
+  }
+
+  private async load(): Promise<void> {
+    if (this.loaded) {
+      return;
+    }
     try {
-      const credentials = await keytar.findCredentials(SERVICE_NAME);
-      // keytar.findCredentials returns Array<{account: string, password: string}>
-      // but we want Array<{account: string, service: string}> for our interface
-      return credentials.map(cred => ({
-        account: cred.account,
-        service: SERVICE_NAME
-      }));
+      this.secrets = JSON.parse(await fs.readFile(this.filePath, 'utf-8'));
     } catch (error) {
-      console.error('Failed to list credentials:', error);
-      return [];
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw error;
+      }
+      this.secrets = {};
+    }
+    this.loaded = true;
+  }
+
+  private save(): Promise<void> {
+    const body = JSON.stringify(this.secrets, null, 2);
+    this.writing = this.writing.then(async () => {
+      await fs.mkdir(path.dirname(this.filePath), { recursive: true });
+      const tmp = `${this.filePath}.tmp`;
+      await fs.writeFile(tmp, body, { encoding: 'utf-8', mode: 0o600 });
+      await fs.chmod(tmp, 0o600);
+      await fs.rename(tmp, this.filePath);
+    });
+    return this.writing;
+  }
+
+  async setSecret(credentialId: string, secret: CredentialSecret): Promise<void> {
+    await this.load();
+    this.secrets[credentialId] = { username: secret.username, password: secret.password };
+    await this.save();
+  }
+
+  async getSecret(credentialId: string): Promise<CredentialSecret | null> {
+    await this.load();
+    return this.secrets[credentialId] ?? null;
+  }
+
+  async deleteSecret(credentialId: string): Promise<void> {
+    await this.load();
+    if (credentialId in this.secrets) {
+      delete this.secrets[credentialId];
+      await this.save();
     }
   }
 
   isFallbackMode(): boolean {
-    return this.fallbackMode;
+    return false;
   }
 }

@@ -1,4 +1,3 @@
-import { app } from 'electron';
 import * as path from 'path';
 import { JsonStore } from './json-store';
 import { SchedulesFile, Schedule } from '../types';
@@ -9,8 +8,7 @@ const DEFAULT_SCHEDULES: SchedulesFile = {
 };
 
 export class SchedulesStore extends JsonStore<SchedulesFile> {
-  constructor(dataDir?: string) {
-    const configDir = dataDir || app.getPath('userData');
+  constructor(configDir: string) {
     const schedulesPath = path.join(configDir, 'schedules.json');
     
     super(schedulesPath, DEFAULT_SCHEDULES, 1);

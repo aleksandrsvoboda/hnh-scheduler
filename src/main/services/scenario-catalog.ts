@@ -2,7 +2,6 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as chokidar from 'chokidar';
 import { EventEmitter } from 'events';
-import { app } from 'electron';
 import { NurglingScenarios, Scenario, NurglingAreas, Area } from '../types';
 
 export class ScenarioCatalog extends EventEmitter {
@@ -16,9 +15,9 @@ export class ScenarioCatalog extends EventEmitter {
   private readonly scenariosFilePath: string;
   private readonly areasFilePath: string;
 
-  constructor() {
+  /** @param hafenDataDir Nurgling's data folder: %APPDATA%/Haven and Hearth on Windows, ~/.haven on a Linux server */
+  constructor(hafenDataDir: string) {
     super();
-    const hafenDataDir = path.join(app.getPath('userData'), '..', 'Haven and Hearth');
     this.scenariosFilePath = path.join(hafenDataDir, 'scenarios.nurgling.json');
     this.areasFilePath = path.join(hafenDataDir, 'areas.nurgling.json');
   }
@@ -27,6 +26,12 @@ export class ScenarioCatalog extends EventEmitter {
     await this.loadCatalog();
     await this.loadAreas();
     this.startWatching();
+  }
+
+  /** Reads the scenarios and areas files again now (after they were replaced from outside). */
+  async reload(): Promise<void> {
+    await this.loadCatalog();
+    await this.loadAreas();
   }
 
   async destroy(): Promise<void> {

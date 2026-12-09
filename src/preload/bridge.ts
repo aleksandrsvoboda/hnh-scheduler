@@ -124,6 +124,32 @@ const api = {
   },
 };
 
+// Desktop: pairing with a Linux server (Settings -> Server)
+(api as any).remote = {
+  status: () => ipcRenderer.invoke('remote:status'),
+  info: () => ipcRenderer.invoke('remote:info'),
+  pair: (code: string) => ipcRenderer.invoke('remote:pair', code),
+  unpair: () => ipcRenderer.invoke('remote:unpair'),
+  setView: (view: 'local' | 'server') => ipcRenderer.invoke('remote:setView', view),
+  send: (turnOffHere: boolean) => ipcRenderer.invoke('remote:send', turnOffHere),
+  getState: () => ipcRenderer.invoke('remote:getState'),
+  openInBrowser: () => ipcRenderer.invoke('remote:openInBrowser'),
+  onConnection: (callback: (up: boolean) => void) => {
+    const handler = (_: any, up: boolean) => callback(up);
+    ipcRenderer.on('remote:connection', handler);
+    return () => ipcRenderer.removeListener('remote:connection', handler);
+  },
+};
+
+// The server's own settings, while this window shows the server
+(api as any).server = {
+  info: () => ipcRenderer.invoke('server:info'),
+  setAllowIps: (list: string[]) => ipcRenderer.invoke('server:setAllowIps', list),
+  updateNurgling: () => ipcRenderer.invoke('server:updateNurgling'),
+};
+
+(api as any).mode = 'desktop';
+
 // Expose the API to the renderer process
 try {
   contextBridge.exposeInMainWorld('api', api);

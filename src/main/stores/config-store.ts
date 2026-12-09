@@ -1,4 +1,3 @@
-import { app } from 'electron';
 import * as path from 'path';
 import { JsonStore } from './json-store';
 import { Config } from '../types';
@@ -23,11 +22,13 @@ const DEFAULT_CONFIG: Config = {
 };
 
 export class ConfigStore extends JsonStore<Config> {
-  constructor(dataDir?: string) {
-    const configDir = dataDir || path.join(app.getPath('userData'), '..', 'Haven and Hearth', 'autolauncher');
+  /** Called with the new value whenever "start on login" changes; the desktop app registers it with the OS. */
+  onAutostartChange?: (enabled: boolean) => void;
+
+  constructor(configDir: string, defaults: Partial<Config> = {}) {
     const configPath = path.join(configDir, 'config.json');
     
-    super(configPath, DEFAULT_CONFIG, 1);
+    super(configPath, { ...DEFAULT_CONFIG, ...defaults } as Config, 1);
   }
 
 
@@ -54,30 +55,12 @@ export class ConfigStore extends JsonStore<Config> {
     }));
 
     // Apply the auto-startup setting to the OS
-    this.syncAutostartWithOS(enabled);
+    this.onAutostartChange?.(enabled);
   }
 
-  /**
-   * Synchronizes the auto-startup setting with the operating system
-   */
-  syncAutostartWithOS(enabled: boolean): void {
-    try {
-      app.setLoginItemSettings({
-        openAtLogin: enabled,
-        openAsHidden: enabled // Start minimized if auto-starting
-      });
-    } catch (error) {
-      console.error('Failed to set login item settings:', error);
-    }
-  }
-
-  /**
-   * Ensures the OS auto-startup state matches our stored configuration
-   * Should be called during app initialization
-   */
+  /** Applies the stored "start on login" setting again (the desktop app calls this at start). */
   syncAutostartState(): void {
-    const config = this.get();
-    this.syncAutostartWithOS(config.autostartOnLogin);
+    this.onAutostartChange?.(this.get().autostartOnLogin);
   }
 
   async updateLogRetention(days: number): Promise<void> {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { exitText } from '../exit-codes';
 import { ActiveRun, RunRecord, UpcomingRun, Character, Scenario, Schedule } from '../types';
 import ScheduleGrid from './ScheduleGrid';
 import InfoTooltip from './InfoTooltip';
@@ -385,7 +386,7 @@ const Dashboard: React.FC = () => {
                     <span className="status status-error">{record.status}</span>
                   </td>
                   <td>{formatDuration(record.durationMs)}</td>
-                  <td className="text-error">{record.error || 'Unknown error'}</td>
+                  <td className="text-error">{record.error || exitText(record.exitCode) || (record.exitCode !== undefined ? `exit code ${record.exitCode}` : 'Unknown error')}</td>
                 </tr>
               ))}
             </tbody>

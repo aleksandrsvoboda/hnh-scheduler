@@ -163,6 +163,38 @@ const Help: React.FC = () => {
           </div>
         </div>
 
+        <div className="help-card">
+          <div className="card-icon">🖥️</div>
+          <h2>Run on a Linux server</h2>
+          <p>
+            Keep schedules running around the clock on a rented Linux server (no screen needed). On the server, run:
+          </p>
+          <pre className="code-box">curl -fsSL https://github.com/aleksandrsvoboda/nurgling-release/releases/download/scheduler-server/nurgling-server.sh | bash</pre>
+          <div className="setup-steps">
+            <div className="setup-step">
+              <div className="step-number">1</div>
+              <div className="step-content"><p>It installs Nurgling and the scheduler and prints an address, a password and a <strong>pairing code</strong></p></div>
+            </div>
+            <div className="setup-step">
+              <div className="step-number">2</div>
+              <div className="step-content"><p>Here: <strong>Settings → Server</strong>, paste the code, <strong>Connect</strong></p></div>
+            </div>
+            <div className="setup-step">
+              <div className="step-number">3</div>
+              <div className="step-content"><p><strong>Send to server</strong>: characters, passwords, schedules, areas and routes go over</p></div>
+            </div>
+            <div className="setup-step">
+              <div className="step-number">4</div>
+              <div className="step-content"><p>Switch this window to <strong>Server</strong>, or open the address in a browser (phone too). <strong>Play</strong> there opens the game in the browser</p></div>
+            </div>
+          </div>
+          <p className="text-muted text-small">
+            The server's page asks for the password; nothing is shown or changed without it. After 5 wrong
+            passwords an address has to wait, longer each time. A server stores your account passwords to log
+            in unattended: use a host you trust.
+          </p>
+        </div>
+
         <div className="help-card security-card">
           <div className="card-icon">🔒</div>
           <h2>Security & Privacy</h2>
@@ -177,7 +209,7 @@ const Help: React.FC = () => {
             </div>
             <div className="security-item">
               <span className="security-check">🚫</span>
-              <span>No external server communication</span>
+              <span>No external server communication (unless you pair a server of your own)</span>
             </div>
           </div>
         </div>

@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import { SchedulerCore } from './core';
 import { CredentialVault } from './services/credential-vault';
 import { IPCManager } from './ipc';
+import { nurglingDataFolder } from './nurgling-folder';
 
 class HnHSchedulerApp {
   private mainWindow?: BrowserWindow;
@@ -16,11 +17,15 @@ class HnHSchedulerApp {
   async initialize(): Promise<void> {
     try {
       const userData = app.getPath('userData');
-      const havenDir = path.join(userData, '..', 'Haven and Hearth');
+      // The updater's folder: the scheduler's config.json (autolauncher/) and the plugin access key.
+      // %APPDATA%\Haven and Hearth on Windows, ~/.config/... on Linux, ~/Library/Application Support/... on macOS.
+      const appDataDir = path.join(userData, '..', 'Haven and Hearth');
+      // Nurgling's own data (scenarios, areas): the same on Windows, ~/.haven on Linux and macOS.
+      const nurglingDir = nurglingDataFolder();
       this.core = new SchedulerCore({
-        configDir: path.join(havenDir, 'autolauncher'),
+        configDir: path.join(appDataDir, 'autolauncher'),
         defaultDataDir: userData,
-        hafenDataDir: havenDir,
+        hafenDataDir: nurglingDir,
         vault: new CredentialVault(),
         withScreenshots: true,
         version: app.getVersion(),
@@ -45,8 +50,9 @@ class HnHSchedulerApp {
 
       this.ipcManager = new IPCManager(
         this.core,
-        havenDir,
-        this.core.configStore.get().dataDir || path.join(havenDir, 'autolauncher')
+        nurglingDir,
+        appDataDir,
+        this.core.configStore.get().dataDir || path.join(appDataDir, 'autolauncher')
       );
     } catch (error) {
       console.error('Failed to initialize application:', error);

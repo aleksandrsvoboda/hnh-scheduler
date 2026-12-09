@@ -384,7 +384,7 @@ export class SchedulerCore {
         }
         const entry = this.schedulesStore.getAllEntries().find(e => e.id === entryId);
         if (!entry) {
-          throw new Error('Schedule entry not found');
+          throw new Error('Schedule entry not found. Save the schedules (💾 Save All), then test.');
         }
         const scenario = this.scenarioCatalog.findById(entry.scenarioId);
         const character = this.charactersStore.findById(entry.characterId);

@@ -194,6 +194,14 @@ const Schedules: React.FC = () => {
   };
 
   const handleTestEntry = async (entryId: string) => {
+    // Test runs the saved entry: save first, or a new or just-edited entry isn't found.
+    try {
+      await window.api.schedules.save(schedules);
+    } catch (error) {
+      console.error('Failed to save before test:', error);
+      alert('Save the schedules before testing. Saving failed: ' + (error as Error).message);
+      return;
+    }
     try {
       const result = await window.api.runs.test(entryId);
       alert(`Test run started with ID: ${result.runId}`);

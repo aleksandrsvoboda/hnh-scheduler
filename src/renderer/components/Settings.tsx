@@ -339,9 +339,11 @@ const Settings: React.FC = () => {
         <div className="settings-section settings-info-section">
           <h3>Scenarios</h3>
           <p className="form-help">
-            Scenarios are automatically loaded from Haven and Hearth AppData folder:
+            Scenarios are automatically loaded from Nurgling's data folder:
             <br />
-            <code>%APPDATA%/Haven and Hearth/scenarios.nurgling.json</code>
+            <code>%APPDATA%/Haven and Hearth/scenarios.nurgling.json</code> on Windows,
+            <br />
+            <code>~/.haven/scenarios.nurgling.json</code> on Linux and macOS
           </p>
         </div>
 

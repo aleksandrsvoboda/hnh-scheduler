@@ -94,7 +94,8 @@ const ServerPanel: React.FC = () => {
         <p className="form-help">
           Sends characters, account passwords, schedules and scenarios, plus Nurgling's setup files (areas, routes,
           bot settings, presets) and your plugins. Changed areas in the game? Send again. The server keeps its own
-          navigation and bot state files.
+          navigation and bot state files. If Nurgling keeps its data in an SQLite database, the database goes too
+          and replaces the server's (close Nurgling here first for a clean copy).
         </p>
         <div className="form-checkbox-group">
           <input type="checkbox" id="turnOffHere" checked={turnOffHere} onChange={(e) => setTurnOffHere(e.target.checked)} />
@@ -109,7 +110,7 @@ const ServerPanel: React.FC = () => {
             return [r.summary, ...(r.plugins ?? [])].join(' ');
           })}>{busy === 'send' ? 'Sending...' : 'Send to server'}</button>
           <button className="btn btn-secondary" disabled={!!busy} onClick={() => {
-            if (window.confirm("Copy the server's state files (navigation, cheese racks, timers) to this PC? Close Nurgling on this PC first. Your current files are kept as .bak.")) {
+            if (window.confirm("Copy the server's state files (navigation, cheese racks, timers) to this PC? With an SQLite database, the server's database replaces this PC's too. Close Nurgling on this PC first. Your current files are kept as .bak.")) {
               act('get', () => window.api.remote.getState());
             }
           }}>{busy === 'get' ? 'Copying...' : "Get server's state files"}</button>

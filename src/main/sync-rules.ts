@@ -213,4 +213,115 @@ export interface SyncBundle {
   schedules: any[];
   files: SyncFile[];
   plugins?: { accessKey?: string; ids: string[] };
+  /** The SQLite database, when Nurgling keeps its data there (areas, fish spots, timers...). */
+  database?: SyncDatabase;
+}
+
+// ---------------------------------------------------------------- Nurgling's SQLite database
+//
+// With the database on (ndbenable) Nurgling keeps areas, fish spots, timers, forage finds, plans
+// and todos ONLY in the database, never in the JSON files. With SQLite that is one local file whose
+// full path is in nconfig.nurgling.json (dbFilePath), so it has to travel with Send, and the
+// receiving side must point dbFilePath at its own copy. Send replaces the server's copy every time
+// (the PC's areas win); the server keeps the previous one as .bak.
+
+/** The main file and SQLite's side files, which can hold changes not yet in the main file. */
+export const DB_SUFFIXES = ['', '-wal', '-shm'] as const;
+
+export interface SyncDatabase {
+  /** File name only, e.g. haven.db */
+  name: string;
+  files: Array<{ suffix: typeof DB_SUFFIXES[number]; data: string }>;
+}
+
+export interface NurglingDbSettings {
+  enabled: boolean;
+  sqlite: boolean;
+  postgres: boolean;
+  dbFilePath: string;
+  serverNode: string;
+}
+
+const NCONFIG = 'nconfig.nurgling.json';
+
+/** Nurgling's database settings from its nconfig.nurgling.json, or null without one. */
+export async function readDbSettings(havenDir: string): Promise<NurglingDbSettings | null> {
+  let c: any;
+  try {
+    c = JSON.parse(await fs.readFile(path.join(havenDir, NCONFIG), 'utf-8'));
+  } catch {
+    return null;
+  }
+  return {
+    enabled: c.ndbenable === true,
+    sqlite: c.sqlite === true,
+    postgres: c.postgres === true,
+    dbFilePath: typeof c.dbFilePath === 'string' ? c.dbFilePath : '',
+    serverNode: typeof c.serverNode === 'string' ? c.serverNode : '',
+  };
+}
+
+/** The file name of a database path written on any OS (C:\\...\\haven.db or /home/.../haven.db). */
+export function dbFileName(p: string): string {
+  const name = p.split(/[\\/]/).filter(Boolean).pop() || 'nurgling.db';
+  // Only a plain file name may come from the other side
+  return /^[\w .()-]{1,100}$/.test(name) && !name.startsWith('.') ? name : 'nurgling.db';
+}
+
+/** True when a Postgres host is this PC itself: the server could not reach it. */
+export function isLocalHost(serverNode: string): boolean {
+  let host = serverNode.trim().toLowerCase();
+  if (host.startsWith('[')) {
+    host = host.slice(1, Math.max(1, host.indexOf(']')));     // [::1]:5432
+  } else if ((host.match(/:/g) || []).length === 1) {
+    host = host.split(':')[0];                                 // host:5432
+  }
+  return host === 'localhost' || host === '::1' || host.startsWith('127.');
+}
+
+/** Reads the database and its side files, or undefined if the main file isn't there. */
+export async function readDatabase(dbPath: string): Promise<SyncDatabase | undefined> {
+  const files: SyncDatabase['files'] = [];
+  for (const suffix of DB_SUFFIXES) {
+    try {
+      files.push({ suffix, data: (await fs.readFile(dbPath + suffix)).toString('base64') });
+    } catch (error) {
+      if (suffix === '') return undefined;
+    }
+  }
+  return { name: dbFileName(dbPath), files };
+}
+
+/**
+ * Replaces the database at dbPath with the received one. The old main file is kept as <name>.bak;
+ * old side files are removed first, since stale ones would be applied to the new database.
+ * Returns true when there was an old one.
+ */
+export async function writeDatabase(dbPath: string, db: SyncDatabase): Promise<boolean> {
+  await fs.mkdir(path.dirname(dbPath), { recursive: true });
+  const hadOne = await fs.stat(dbPath).then(() => true, () => false);
+  if (hadOne) {
+    await fs.copyFile(dbPath, dbPath + '.bak');
+  }
+  for (const suffix of DB_SUFFIXES) {
+    if (suffix !== '') await fs.rm(dbPath + suffix, { force: true });
+  }
+  for (const f of db.files) {
+    if (!(DB_SUFFIXES as readonly string[]).includes(f.suffix)) continue;
+    const tmp = dbPath + f.suffix + '.tmp';
+    await fs.writeFile(tmp, Buffer.from(f.data, 'base64'));
+    await fs.rename(tmp, dbPath + f.suffix);
+  }
+  return hadOne;
+}
+
+/** Points Nurgling's dbFilePath at this machine's copy (nconfig came from the other machine). */
+export async function setDbFilePath(havenDir: string, dbPath: string): Promise<void> {
+  const file = path.join(havenDir, NCONFIG);
+  const c = JSON.parse(await fs.readFile(file, 'utf-8'));
+  if (c.dbFilePath === dbPath) return;
+  c.dbFilePath = dbPath;
+  const tmp = file + '.tmp';
+  await fs.writeFile(tmp, JSON.stringify(c, null, 2));
+  await fs.rename(tmp, file);
 }

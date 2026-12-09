@@ -17,6 +17,7 @@ export class IPCManager {
   constructor(
     private core: SchedulerCore,
     private havenDir: string,
+    private appDataDir: string,
     private dataDirForOpen: string,
     private mainWindow?: BrowserWindow
   ) {
@@ -136,7 +137,7 @@ export class IPCManager {
 
     ipcMain.handle('remote:send', async (_, turnOffHere: boolean) => {
       if (!this.remote) throw new Error('No server is paired');
-      const r = await sendToServer(this.core, this.havenDir, this.remote, !!turnOffHere);
+      const r = await sendToServer(this.core, this.havenDir, this.appDataDir, this.remote, !!turnOffHere);
       const ref = { ...this.remote.server, lastSentAt: new Date().toISOString(), lastSentSummary: r.summary };
       await this.saveRemote(ref);
       this.useRemote(ref);

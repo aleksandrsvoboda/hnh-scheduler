@@ -4,8 +4,12 @@ import { SchedulerCore } from '../core';
 import { SyncBundle, collect, apply } from '../sync-rules';
 import { RemoteClient } from './remote-client';
 
-/** Everything "Send to server" carries, read from this PC. */
-export async function buildBundle(core: SchedulerCore, havenDir: string): Promise<SyncBundle> {
+/**
+ * Everything "Send to server" carries, read from this PC.
+ * @param havenDir Nurgling's data folder (the files to send)
+ * @param appDataDir the updater's folder, where the plugin access key is
+ */
+export async function buildBundle(core: SchedulerCore, havenDir: string, appDataDir: string): Promise<SyncBundle> {
   const credentials: SyncBundle['credentials'] = [];
   for (const c of core.credentialsStore.list()) {
     const secret = await core.vault.getSecret(c.id);
@@ -15,7 +19,7 @@ export async function buildBundle(core: SchedulerCore, havenDir: string): Promis
 
   // Private plugins: the player's access key and the plugins they chose in the updater.
   let plugins: SyncBundle['plugins'];
-  const accessKey = await fs.readFile(path.join(havenDir, 'nurgling-access.key'), 'utf-8').then(s => s.trim(), () => undefined);
+  const accessKey = await fs.readFile(path.join(appDataDir, 'nurgling-access.key'), 'utf-8').then(s => s.trim(), () => undefined);
   const hafen = core.configStore.get().hafenPath;
   let ids: string[] = [];
   if (hafen && path.isAbsolute(hafen)) {
@@ -45,8 +49,8 @@ export interface SendResult {
   plugins: string[];
 }
 
-export async function sendToServer(core: SchedulerCore, havenDir: string, client: RemoteClient, turnOffHere: boolean): Promise<SendResult> {
-  const bundle = await buildBundle(core, havenDir);
+export async function sendToServer(core: SchedulerCore, havenDir: string, appDataDir: string, client: RemoteClient, turnOffHere: boolean): Promise<SendResult> {
+  const bundle = await buildBundle(core, havenDir, appDataDir);
   const missing = bundle.credentials.filter(c => !c.password).map(c => c.label);
   const r = await client.request('POST', '/api/sync/push', bundle, 10 * 60 * 1000);
   if (turnOffHere) {

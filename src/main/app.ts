@@ -1,16 +1,8 @@
 import { app, BrowserWindow, Menu, Tray, nativeImage } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
-import { ConfigStore } from './stores/config-store';
-import { CredentialsStore } from './stores/credentials-store';
-import { CharactersStore } from './stores/characters-store';
-import { SchedulesStore } from './stores/schedules-store';
-import { ScenarioCatalog } from './services/scenario-catalog';
+import { SchedulerCore } from './core';
 import { CredentialVault } from './services/credential-vault';
-import { ProcessManager } from './services/process-manager';
-import { RunHistory } from './services/run-history';
-import { ScreenshotService } from './services/screenshot-service';
-import { Scheduler } from './services/scheduler';
 import { IPCManager } from './ipc';
 
 class HnHSchedulerApp {
@@ -18,186 +10,47 @@ class HnHSchedulerApp {
   private tray?: Tray;
   private trayUpdateInterval?: NodeJS.Timeout;
   public isQuitting = false;
-  private configStore!: ConfigStore;
-  private credentialsStore!: CredentialsStore;
-  private charactersStore!: CharactersStore;
-  private schedulesStore!: SchedulesStore;
-  private scenarioCatalog!: ScenarioCatalog;
-  private credentialVault!: CredentialVault;
-  private processManager!: ProcessManager;
-  private runHistory!: RunHistory;
-  private screenshotService!: ScreenshotService;
-  private scheduler!: Scheduler;
+  private core!: SchedulerCore;
   private ipcManager!: IPCManager;
 
   async initialize(): Promise<void> {
     try {
-      // 1. Load config and resolve data paths
-      this.configStore = new ConfigStore();
-      await this.configStore.load();
-      const config = this.configStore.get();
+      const userData = app.getPath('userData');
+      const havenDir = path.join(userData, '..', 'Haven and Hearth');
+      this.core = new SchedulerCore({
+        configDir: path.join(havenDir, 'autolauncher'),
+        defaultDataDir: userData,
+        hafenDataDir: havenDir,
+        vault: new CredentialVault(),
+        withScreenshots: true,
+        version: app.getVersion(),
+      });
+      await this.core.initialize((configStore) => {
+        // "Start on login" is registered with the OS by Electron
+        configStore.onAutostartChange = (enabled) => {
+          try {
+            app.setLoginItemSettings({ openAtLogin: enabled, openAsHidden: enabled });
+          } catch (error) {
+            console.error('Failed to set login item settings:', error);
+          }
+        };
+        // Sync auto-startup state with OS (in case settings got out of sync)
+        configStore.syncAutostartState();
+      });
 
-      // Sync auto-startup state with OS (in case settings got out of sync)
-      this.configStore.syncAutostartState();
+      // Tray menu shows upcoming runs
+      for (const ev of ['run:requested', 'run:skipped', 'run:completed', 'run:error']) {
+        this.core.scheduler.on(ev, () => this.updateTrayMenuIfEnabled());
+      }
 
-      const dataDir = config.dataDir || app.getPath('userData');
-
-      // 2. Load credentials, characters, and schedules
-      this.credentialsStore = new CredentialsStore(dataDir);
-      await this.credentialsStore.load();
-
-      this.charactersStore = new CharactersStore(dataDir);
-      await this.charactersStore.load();
-
-      this.schedulesStore = new SchedulesStore(dataDir);
-      await this.schedulesStore.load();
-
-      // 3. Load scenarios (watch for changes)
-      this.scenarioCatalog = new ScenarioCatalog();
-      await this.scenarioCatalog.initialize();
-
-      // 4. Initialize services
-      this.credentialVault = new CredentialVault();
-
-      // Initialize screenshot service
-      this.screenshotService = new ScreenshotService(dataDir);
-      await this.screenshotService.initialize();
-
-      this.processManager = new ProcessManager(
-        this.credentialVault,
-        () => this.configStore.get(),
-        this.screenshotService
-      );
-      this.runHistory = new RunHistory(dataDir);
-      await this.runHistory.initialize();
-
-      this.scheduler = new Scheduler();
-
-      // Set up scheduler event listeners for tray updates
-      this.scheduler.on('run:requested', () => this.updateTrayMenuIfEnabled());
-      this.scheduler.on('run:skipped', () => this.updateTrayMenuIfEnabled());
-      this.scheduler.on('run:completed', () => this.updateTrayMenuIfEnabled());
-      this.scheduler.on('run:error', () => this.updateTrayMenuIfEnabled());
-
-      // 5. Set up IPC (will be updated with window reference later)
       this.ipcManager = new IPCManager(
-        this.configStore,
-        this.credentialsStore,
-        this.charactersStore,
-        this.schedulesStore,
-        this.scenarioCatalog,
-        this.credentialVault,
-        this.processManager,
-        this.runHistory,
-        this.screenshotService,
-        this.scheduler
+        this.core,
+        havenDir,
+        this.core.configStore.get().dataDir || path.join(havenDir, 'autolauncher')
       );
-
-      // 6. Register schedules
-      const schedules = this.schedulesStore.getEnabledSchedules();
-      this.scheduler.registerSchedules(schedules);
-
-      // 7. Set up event handlers
-      this.setupEventHandlers();
-
     } catch (error) {
       console.error('Failed to initialize application:', error);
       throw error;
-    }
-  }
-
-  private setupEventHandlers(): void {
-    // Handle process run completions
-    this.processManager.on('run:exit', async (data) => {
-      const { runId, record, logBuffer } = data;
-      
-      try {
-        // Save to run history
-        await this.runHistory.appendRecord(record);
-        
-        // Notify scheduler
-        this.scheduler.onRunCompleted(runId, record.entryId);
-        
-      } catch (error) {
-        console.error(`Failed to handle run exit for ${runId}:`, error);
-      }
-    });
-
-    // Handle credential vault fallback mode
-    this.credentialVault.on('fallback-mode', (enabled) => {
-      if (enabled) {
-        console.warn('Credential vault is in fallback mode - secrets will not be stored');
-      }
-    });
-
-    // Handle scenario catalog errors
-    this.scenarioCatalog.on('catalog:error', (error) => {
-      console.error('Scenario catalog error:', error);
-    });
-
-    // Periodic maintenance
-    this.schedulePeriodicTasks();
-  }
-
-  private schedulePeriodicTasks(): void {
-    // Prune old logs and screenshots daily
-    const pruneInterval = setInterval(async () => {
-      try {
-        const config = this.configStore.get();
-
-        // Prune old run history logs
-        await this.runHistory.pruneOldLogs(config.logRetentionDays);
-
-        // Prune old screenshots (use screenshot retention days or fall back to log retention)
-        const screenshotRetentionDays = config.screenshotRetentionDays ?? config.logRetentionDays;
-        await this.screenshotService.pruneOldScreenshots(screenshotRetentionDays);
-
-        // Clean up orphaned stack trace temp files (safety net)
-        await this.cleanupOrphanedTempFiles();
-
-      } catch (error) {
-        console.error('Failed to prune old files:', error);
-      }
-    }, 24 * 60 * 60 * 1000); // 24 hours
-
-    // Clean up on app quit
-    app.on('before-quit', () => {
-      clearInterval(pruneInterval);
-    });
-  }
-
-  private async cleanupOrphanedTempFiles(): Promise<void> {
-    try {
-      const os = require('os');
-      const tmpDir = os.tmpdir();
-      const files = fs.readdirSync(tmpDir);
-
-      // Find orphaned stack trace temp files older than 24 hours
-      const orphanedFiles = files.filter(file =>
-        file.startsWith('stack_trace-') &&
-        (file.endsWith('.json') || file.endsWith('.json.tmp')) &&
-        this.isFileOlderThan(path.join(tmpDir, file), 24 * 60 * 60 * 1000)
-      );
-
-      for (const file of orphanedFiles) {
-        try {
-          fs.unlinkSync(path.join(tmpDir, file));
-          console.log(`Cleaned up orphaned stack trace file: ${file}`);
-        } catch (error) {
-          console.error(`Failed to cleanup orphaned file ${file}:`, error);
-        }
-      }
-    } catch (error) {
-      console.warn('Failed to cleanup orphaned temp files:', error);
-    }
-  }
-
-  private isFileOlderThan(filePath: string, maxAgeMs: number): boolean {
-    try {
-      const stats = fs.statSync(filePath);
-      return Date.now() - stats.mtime.getTime() > maxAgeMs;
-    } catch {
-      return true; // If we can't stat it, consider it old
     }
   }
 
@@ -316,7 +169,7 @@ class HnHSchedulerApp {
   }
 
   private async setupTray(): Promise<void> {
-    const config = await this.configStore.load();
+    const config = this.core.configStore.get();
     if (!config.minimizeToTray) {
       return; // Tray not enabled
     }
@@ -431,7 +284,7 @@ class HnHSchedulerApp {
   }
 
   public isTrayEnabled(): boolean {
-    const config = this.configStore?.get();
+    const config = this.core?.configStore?.get();
     return config?.minimizeToTray === true;
   }
 
@@ -446,7 +299,7 @@ class HnHSchedulerApp {
 
     try {
       // Get next 3 upcoming runs
-      const upcomingRuns = this.scheduler?.getUpcomingRuns(3) || [];
+      const upcomingRuns = this.core?.scheduler?.getUpcomingRuns(3) || [];
 
       // Build menu items
       const menuItems: any[] = [
@@ -471,7 +324,7 @@ class HnHSchedulerApp {
         // Add each upcoming run
         upcomingRuns.forEach(run => {
           // Get scenario name
-          const scenarios = this.scenarioCatalog?.getScenarios() || [];
+          const scenarios = this.core?.scenarioCatalog?.getScenarios() || [];
           const scenario = scenarios.find(s => s.id === run.scenarioId);
           const scenarioName = scenario?.name || `Scenario ${run.scenarioId}`;
 
@@ -543,27 +396,7 @@ class HnHSchedulerApp {
         this.tray.destroy();
         this.tray = undefined;
       }
-      // Stop scheduler
-      if (this.scheduler) {
-        this.scheduler.clearAllJobs();
-      }
-
-      // Stop scenario catalog watcher
-      if (this.scenarioCatalog) {
-        await this.scenarioCatalog.destroy();
-      }
-
-      // Stop any active runs
-      if (this.processManager) {
-        const activeRuns = this.processManager.getActiveRuns();
-        for (const run of activeRuns) {
-          try {
-            await this.processManager.stopRun(run.runId);
-          } catch (error) {
-            console.error(`Failed to stop run ${run.runId}:`, error);
-          }
-        }
-      }
+      await this.core?.shutdown();
 
     } catch (error) {
       console.error('Error during cleanup:', error);

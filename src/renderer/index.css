@@ -1799,3 +1799,108 @@ input:checked + .slider:before {
   margin-top: 12px;
   font-size: 13px;
 }
+/* ---- Server: sign-in page ---- */
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  padding: 16px;
+}
+.login-card {
+  width: 100%;
+  max-width: 360px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 24px;
+}
+.login-card h1 {
+  margin: 0 0 4px;
+}
+
+/* ---- Server: Play tab and server settings ---- */
+.play-row-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.code-box {
+  display: block;
+  word-break: break-all;
+  background: var(--input);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-family: monospace;
+  font-size: 12px;
+  user-select: all;
+}
+.notice {
+  border: 1px solid var(--teal-line);
+  background: var(--teal-bg);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 8px 0;
+}
+.notice.warn {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+.notice.err {
+  border-color: var(--err-line);
+  background: var(--err-bg);
+}
+.view-switch {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.view-switch button {
+  background: transparent;
+  color: var(--dim);
+  border: 0;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+.view-switch button.active {
+  background: var(--teal-bg);
+  color: var(--text);
+}
+.server-banner {
+  background: var(--teal-bg);
+  border-bottom: 1px solid var(--teal-line);
+  color: var(--text);
+  padding: 4px 16px;
+  font-size: 12px;
+}
+
+/* ---- Narrow screens (the server's page on a phone) ---- */
+@media (max-width: 760px) {
+  .nav-container {
+    flex-wrap: wrap;
+  }
+  .nav {
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .nav-item {
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 12px 14px;
+  }
+  .status-indicator {
+    margin: 0 12px 6px auto;
+  }
+  .content-area {
+    padding: 14px;
+    margin: 6px;
+  }
+  .table th,
+  .table td {
+    padding: 8px 6px;
+  }
+}

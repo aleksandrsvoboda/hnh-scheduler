@@ -19,6 +19,21 @@ export interface Config {
   screenshotTimeout?: number;           // Timeout for screenshot capture (ms)
   // Hidden features
   advancedMode?: boolean;               // Unlocks advanced/hidden features
+  // Server mode (set by the Linux server; unset on a desktop)
+  forceHeadless?: boolean;              // Every run is headless, whatever the entry says
+  heapMb?: number;                      // Java heap per run (-Xmx); unset = the desktop's fixed 4 GB
+  // Desktop: the paired server (Settings -> Server)
+  remoteServer?: RemoteServerRef;
+}
+
+export interface RemoteServerRef {
+  url: string;                          // https://host:port
+  fingerprint: string;                  // SHA-256 of the server's certificate, AA:BB:...
+  certPem: string;                      // the certificate itself, trusted for this server only
+  token: string;                        // device session from the server's login
+  view: 'local' | 'server';             // which scheduler this window shows
+  lastSentAt?: string;
+  lastSentSummary?: string;
 }
 
 export interface ScenarioStep {
@@ -123,6 +138,10 @@ export interface RunRecord {
   lastStackTrace?: string;      // Last known executing action
   stackTraceTimestamp?: string; // When stack trace was captured
   stackTraceBotName?: string;   // Name of the bot that was running
+  stackTraceBreadcrumb?: string; // The bot's steps, outermost first ("Forager > PathFinder")
+  stackTracePosition?: string;  // Player tile when last written ("x, y")
+  stackTraceHand?: string;      // Item in hand, if any
+  logTail?: string[];           // Last lines of client output, for runs that didn't succeed
 }
 
 export interface ActiveRun {
